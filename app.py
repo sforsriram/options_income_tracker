@@ -206,7 +206,13 @@ if calls:
             for t in sorted(calls, key=lambda t: t.premium_collected, reverse=True)
         ]
     )
-    st.dataframe(call_table, use_container_width=True, hide_index=True)
+    call_left, call_right = st.columns(2)
+    with call_left:
+        st.bar_chart(
+            call_table.set_index("Ticker")[["Premium"]],
+        )
+    with call_right:
+        st.dataframe(call_table, use_container_width=True, hide_index=True)
     st.caption(
         f"Covered-call premium: ${sum(t.premium_collected for t in calls):,.0f} "
         f"across {len(calls)} position(s) — no cash secured, shares already held."
