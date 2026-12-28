@@ -28,7 +28,37 @@ SAMPLE = ROOT / "data" / "sample_trades.csv"
 PRIVATE = ROOT / "data" / "private" / "trades.csv"
 
 st.set_page_config(page_title="Options Income Tracker", layout="wide")
-st.title("Options Income Tracker")
+st.markdown(
+    """
+    <style>
+    .stApp { background-color: #0a0e14; }
+    [data-testid="stMetric"] {
+        background-color: #121822;
+        border: 1px solid #1f2a3a;
+        border-left: 3px solid #00e676;
+        border-radius: 6px;
+        padding: 12px 16px;
+    }
+    [data-testid="stMetricValue"] {
+        color: #00e676;
+        font-family: monospace;
+        font-size: 1.9rem;
+    }
+    [data-testid="stMetricLabel"] {
+        color: #8b98a9;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 0.75rem;
+    }
+    h1, h2, h3 { font-family: monospace; }
+    h1 { color: #e6edf3; }
+    h2, h3 { color: #00e676; }
+    [data-testid="stSidebar"] { background-color: #0d1219; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+st.title("📈 Options Income Tracker")
 st.caption("Premium collected vs the $900/month Tesla target — slice and dice.")
 
 # --- Data source -------------------------------------------------------
