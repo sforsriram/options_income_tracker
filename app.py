@@ -133,13 +133,21 @@ view = filter_trades(
 
 # --- Headline metrics --------------------------------------------------
 summary = totals(view)
-cols = st.columns(5)
+total_contracts = sum(t.contracts for t in view)
+open_contracts = sum(t.contracts for t in view if t.status == "open")
+cols = st.columns(6)
 cols[0].metric("Premium collected", f"${summary['premium_collected']:,.0f}")
 cols[1].metric("Realized", f"${summary['premium_realized']:,.0f}")
 cols[2].metric("At risk (open)", f"${summary['premium_at_risk']:,.0f}")
 cols[3].metric("Cash secured", f"${summary['cash_secured_open']:,.0f}")
 cols[4].metric(
     "Premium / secured", f"{summary['premium_pct_of_secured']:.2f}%"
+)
+cols[5].metric(
+    "Contracts traded",
+    f"{total_contracts}",
+    delta=f"{open_contracts} open",
+    delta_color="off",
 )
 stats = extra_stats(view)
 scols = st.columns(5)
@@ -304,6 +312,60 @@ with row2_right:
         st.dataframe(by_strategy, use_container_width=True, hide_index=True)
     else:
         st.write("No trades match the filters.")
+
+st.divider()
+
+# --- Trade timeline ------------------------------------------------------
+st.subheader("Trade timeline — contracts opened vs expiring")
+if view:
+    timeline_rows = []
+    for t in view:
+        timeline_rows.append(
+            {"date": t.date_opened, "event": "Opened",
+             "contracts": t.contracts, "ticker": t.ticker}
+        )
+        end_date = t.date_closed or t.expiry
+        end_label = "Expired/closed" if t.status != "open" else "Expiring"
+        timeline_rows.append(
+            {"date": end_date, "event": end_label,
+             "contracts": t.contracts, "ticker": t.ticker}
+        )
+    timeline = pd.DataFrame(timeline_rows)
+    timeline["date"] = pd.to_datetime(timeline["date"])
+    agg = (
+        timeline.groupby(["date", "event"], as_index=False)["contracts"]
+        .sum()
+    )
+    chart = (
+        alt.Chart(agg)
+        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        .encode(
+            x=alt.X("date:T", title=None,
+                    axis=alt.Axis(format="%b %d", labelColor=GREY)),
+            y=alt.Y("contracts:Q", title="contracts",
+                    axis=alt.Axis(labelColor=GREY, gridColor="#1f2a3a")),
+            color=alt.Color(
+                "event:N",
+                scale=alt.Scale(
+                    domain=["Opened", "Expiring", "Expired/closed"],
+                    range=[GREEN, BLUE, GREY],
+                ),
+                legend=alt.Legend(title=None, labelColor=GREY),
+            ),
+            xOffset="event:N",
+            tooltip=["date:T", "event", "contracts"],
+        )
+        .properties(height=CHART_HEIGHT)
+        .configure_view(strokeWidth=0)
+        .configure_axis(domainColor="#1f2a3a", tickColor="#1f2a3a")
+    )
+    st.altair_chart(chart, use_container_width=True)
+    st.caption(
+        "Green = contracts opened that day · Blue = contracts expiring "
+        "that day (open) · Grey = already expired/closed."
+    )
+else:
+    st.write("No trades match the filters.")
 
 st.divider()
 
