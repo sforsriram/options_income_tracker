@@ -1,0 +1,11 @@
+date_opened,ticker,strategy,strike,expiry,contracts,premium_per_contract,spot_at_entry,status,date_closed,close_cost
+2026-10-05,XYZ,csp,50,2026-11-20,1,210.00,54.20,expired,2026-11-20,0
+2026-10-05,ABC,covered_call,120,2026-11-20,2,180.00,112.50,expired,2026-11-20,0
+2026-10-19,DEF,csp,80,2026-12-18,1,340.00,86.10,closed,2026-12-01,120.00
+2026-11-03,XYZ,csp,52,2026-12-18,1,195.00,55.80,assigned,2026-12-18,0
+2026-11-03,GHI,csp,30,2026-12-18,3,95.00,33.40,expired,2026-12-18,0
+2026-11-17,ABC,covered_call,125,2027-01-15,2,220.00,118.90,open,,
+2026-12-01,JKL,csp,200,2027-01-29,1,610.00,214.30,open,,
+2026-12-01,XYZ,covered_call,58,2027-01-29,1,140.00,53.10,open,,
+2026-12-15,MNO,csp,95,2027-01-29,2,420.00,101.75,open,,
+2026-12-15,DEF,strangle_leg,75,2027-01-29,1,260.00,82.60,open,,
