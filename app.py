@@ -156,6 +156,63 @@ with right:
     )
     if not by_strategy.empty:
         st.bar_chart(by_strategy.set_index("strategy"))
+        st.dataframe(by_strategy, use_container_width=True, hide_index=True)
+
+# --- Premium share by ticker -------------------------------------------
+st.subheader("Premium by ticker")
+if view:
+    by_ticker = (
+        pd.DataFrame(
+            [
+                {"ticker": t.ticker, "premium": t.premium_collected}
+                for t in view
+            ]
+        )
+        .groupby("ticker", as_index=False)["premium"]
+        .sum()
+        .sort_values("premium", ascending=False)
+    )
+    total_premium = by_ticker["premium"].sum()
+    by_ticker["% of premium"] = (
+        (by_ticker["premium"] / total_premium * 100).round(1)
+        if total_premium
+        else 0.0
+    )
+    tick_left, tick_right = st.columns(2)
+    with tick_left:
+        st.bar_chart(by_ticker.set_index("ticker")[["% of premium"]])
+    with tick_right:
+        st.dataframe(by_ticker, use_container_width=True, hide_index=True)
+else:
+    st.write("No trades match the filters.")
+
+# --- Covered calls ------------------------------------------------------
+st.subheader("Covered calls")
+calls = [t for t in view if t.strategy == "covered_call"]
+if calls:
+    call_table = pd.DataFrame(
+        [
+            {
+                "Ticker": t.ticker,
+                "Strike": t.strike,
+                "Expiry": t.expiry,
+                "Contracts": t.contracts,
+                "Premium": t.premium_collected,
+                "Cap (strike + premium/share)": round(t.breakeven, 2),
+                "Spot at entry": t.spot_at_entry,
+                "Cushion %": round(t.cushion_pct, 1),
+                "Status": t.status,
+            }
+            for t in sorted(calls, key=lambda t: t.premium_collected, reverse=True)
+        ]
+    )
+    st.dataframe(call_table, use_container_width=True, hide_index=True)
+    st.caption(
+        f"Covered-call premium: ${sum(t.premium_collected for t in calls):,.0f} "
+        f"across {len(calls)} position(s) — no cash secured, shares already held."
+    )
+else:
+    st.write("No covered calls in this view.")
 
 # --- Trade table -------------------------------------------------------
 st.subheader("Trades")
