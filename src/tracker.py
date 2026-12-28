@@ -41,6 +41,8 @@ class Trade:
     status: str = OPEN_STATUS
     date_closed: date | None = None
     close_cost: float = 0.0
+    delta_at_entry: float | None = None
+    iv_at_entry: float | None = None
 
     @property
     def premium_collected(self) -> float:
@@ -95,6 +97,28 @@ class Trade:
     def month_opened(self) -> str:
         return self.date_opened.strftime("%Y-%m")
 
+    def days_to_expiry(self, today: date | None = None) -> int:
+        return (self.expiry - (today or date.today())).days
+
+    @property
+    def holding_days(self) -> int:
+        """Planned holding period: opened to expiry (or close)."""
+        end = self.date_closed or self.expiry
+        return max((end - self.date_opened).days, 1)
+
+    @property
+    def annualized_return_pct(self) -> float:
+        """Premium as % of cash secured, scaled to a year (CSPs)."""
+        if not self.cash_secured:
+            return 0.0
+        return (
+            self.premium_collected
+            / self.cash_secured
+            * 365
+            / self.holding_days
+            * 100
+        )
+
 
 def _parse_date(value: str) -> date:
     return date.fromisoformat(value.strip())
@@ -123,6 +147,16 @@ def load_trades(path: str | Path) -> list[Trade]:
                         else None
                     ),
                     close_cost=float(row.get("close_cost") or 0.0),
+                    delta_at_entry=(
+                        float(row["delta_at_entry"])
+                        if row.get("delta_at_entry")
+                        else None
+                    ),
+                    iv_at_entry=(
+                        float(row["iv_at_entry"])
+                        if row.get("iv_at_entry")
+                        else None
+                    ),
                 )
             )
     return trades
@@ -208,6 +242,41 @@ def cash_secured_by_ticker(trades: list[Trade]) -> list[dict]:
             by_ticker.items(), key=lambda item: -item[1]
         )
     ]
+
+
+def extra_stats(trades: list[Trade]) -> dict:
+    """Averages, win rate, and discipline checks (delta/IV when logged)."""
+    closed = [t for t in trades if t.status != OPEN_STATUS]
+    expired = [t for t in trades if t.status == "expired"]
+    csps = [t for t in trades if t.cash_secured]
+    deltas = [abs(t.delta_at_entry) for t in trades if t.delta_at_entry]
+    ivs = [t.iv_at_entry for t in trades if t.iv_at_entry]
+    return {
+        "avg_premium_per_trade": round(
+            sum(t.premium_collected for t in trades) / len(trades), 2
+        )
+        if trades
+        else 0.0,
+        "avg_premium_per_contract": round(
+            sum(t.premium_collected for t in trades)
+            / sum(t.contracts for t in trades),
+            2,
+        )
+        if trades and sum(t.contracts for t in trades)
+        else 0.0,
+        "win_rate_pct": round(len(expired) / len(closed) * 100, 1)
+        if closed
+        else None,
+        "avg_annualized_return_pct": round(
+            sum(t.annualized_return_pct for t in csps) / len(csps), 1
+        )
+        if csps
+        else 0.0,
+        "avg_delta_at_entry": round(sum(deltas) / len(deltas), 2)
+        if deltas
+        else None,
+        "avg_iv_at_entry": round(sum(ivs) / len(ivs), 1) if ivs else None,
+    }
 
 
 def render_report(trades: list[Trade], target: float = MONTHLY_TARGET) -> str:

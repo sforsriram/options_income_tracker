@@ -18,6 +18,7 @@ import streamlit as st
 from src.tracker import (
     MONTHLY_TARGET,
     cash_secured_by_ticker,
+    extra_stats,
     filter_trades,
     load_trades,
     monthly_summary,
@@ -140,6 +141,31 @@ cols[3].metric("Cash secured", f"${summary['cash_secured_open']:,.0f}")
 cols[4].metric(
     "Premium / secured", f"{summary['premium_pct_of_secured']:.2f}%"
 )
+stats = extra_stats(view)
+scols = st.columns(5)
+scols[0].metric(
+    "Avg premium / trade", f"${stats['avg_premium_per_trade']:,.0f}"
+)
+scols[1].metric(
+    "Avg premium / contract",
+    f"${stats['avg_premium_per_contract']:,.0f}",
+)
+scols[2].metric(
+    "Annualized return (CSPs)",
+    f"{stats['avg_annualized_return_pct']:.0f}%",
+)
+scols[3].metric(
+    "Win rate (expired worthless)",
+    f"{stats['win_rate_pct']:.0f}%"
+    if stats["win_rate_pct"] is not None
+    else "—",
+)
+scols[4].metric(
+    "Avg |delta| at entry",
+    f"{stats['avg_delta_at_entry']:.2f}"
+    if stats["avg_delta_at_entry"] is not None
+    else "not logged",
+)
 if summary["assigned_count"]:
     st.info(
         f"{summary['assigned_count']} assigned trade(s) — "
@@ -210,10 +236,26 @@ with row1_right:
             if total_premium
             else 0.0
         )
-        st.altair_chart(
-            bar_chart(by_ticker, "ticker", "pct", y_title="% of premium"),
-            use_container_width=True,
+        donut = (
+            alt.Chart(by_ticker)
+            .mark_arc(innerRadius=70, outerRadius=115, stroke="#0a0e14",
+                      strokeWidth=2)
+            .encode(
+                theta=alt.Theta("premium:Q"),
+                color=alt.Color(
+                    "ticker:N",
+                    scale=alt.Scale(
+                        range=["#00e676", "#4da3ff", "#ffd54d",
+                               "#ff8a65", "#ba68c8", "#4db6ac"]
+                    ),
+                    legend=alt.Legend(title=None, labelColor=GREY),
+                ),
+                tooltip=["ticker", "premium", "pct"],
+            )
+            .properties(height=CHART_HEIGHT)
+            .configure_view(strokeWidth=0)
         )
+        st.altair_chart(donut, use_container_width=True)
         st.dataframe(
             by_ticker.rename(columns={"pct": "% of premium"}),
             use_container_width=True,
@@ -318,6 +360,11 @@ def trade_table(rows) -> pd.DataFrame:
                 "Breakeven": round(t.breakeven, 2),
                 "Cushion %": round(t.cushion_pct, 1),
                 "Cash secured": t.cash_secured,
+                "Days to expiry": t.days_to_expiry()
+                if t.status == "open"
+                else None,
+                "Delta": t.delta_at_entry,
+                "IV %": t.iv_at_entry,
                 "Status": t.status,
                 "Closed": t.date_closed,
                 "Close cost": t.close_cost,
