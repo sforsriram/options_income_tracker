@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -26,6 +27,31 @@ from src.tracker import (
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "data" / "sample_trades.csv"
 PRIVATE = ROOT / "data" / "private" / "trades.csv"
+
+GREEN = "#00e676"
+BLUE = "#4da3ff"
+GREY = "#8b98a9"
+CHART_HEIGHT = 260
+
+
+def bar_chart(df: pd.DataFrame, x: str, y: str, color: str = GREEN,
+              y_title: str = "") -> alt.Chart:
+    """Consistent dark-terminal bar chart, sorted descending."""
+    return (
+        alt.Chart(df)
+        .mark_bar(color=color, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        .encode(
+            x=alt.X(f"{x}:N", sort="-y", title=None,
+                    axis=alt.Axis(labelAngle=0, labelColor=GREY)),
+            y=alt.Y(f"{y}:Q", title=y_title,
+                    axis=alt.Axis(labelColor=GREY, gridColor="#1f2a3a")),
+            tooltip=[x, y],
+        )
+        .properties(height=CHART_HEIGHT)
+        .configure_view(strokeWidth=0)
+        .configure_axis(domainColor="#1f2a3a", tickColor="#1f2a3a")
+    )
+
 
 st.set_page_config(page_title="Options Income Tracker", layout="wide")
 st.markdown(
@@ -52,8 +78,9 @@ st.markdown(
     }
     h1, h2, h3 { font-family: monospace; }
     h1 { color: #e6edf3; }
-    h2, h3 { color: #00e676; }
+    h2, h3 { color: #00e676; font-size: 1.1rem; }
     [data-testid="stSidebar"] { background-color: #0d1219; }
+    hr { border-color: #1f2a3a; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -120,27 +147,100 @@ if summary["assigned_count"]:
         "not counted as realized income."
     )
 
-# --- Charts ------------------------------------------------------------
-left, right = st.columns(2)
+st.divider()
 
-with left:
+# --- Row 1: monthly vs target | premium by ticker ----------------------
+row1_left, row1_right = st.columns(2)
+
+with row1_left:
     st.subheader("Monthly premium vs target")
     monthly = pd.DataFrame(monthly_summary(view, target))
     if not monthly.empty:
-        chart = monthly.set_index("month")[["premium_collected", "target"]]
-        st.bar_chart(chart)
+        melted = monthly.melt(
+            id_vars="month",
+            value_vars=["premium_collected", "target"],
+            var_name="series",
+            value_name="amount",
+        )
+        chart = (
+            alt.Chart(melted)
+            .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+            .encode(
+                x=alt.X("month:N", title=None,
+                        axis=alt.Axis(labelAngle=0, labelColor=GREY)),
+                y=alt.Y("amount:Q", title="$",
+                        axis=alt.Axis(labelColor=GREY, gridColor="#1f2a3a")),
+                color=alt.Color(
+                    "series:N",
+                    scale=alt.Scale(
+                        domain=["premium_collected", "target"],
+                        range=[GREEN, BLUE],
+                    ),
+                    legend=alt.Legend(title=None, labelColor=GREY),
+                ),
+                xOffset="series:N",
+                tooltip=["month", "series", "amount"],
+            )
+            .properties(height=CHART_HEIGHT)
+            .configure_view(strokeWidth=0)
+            .configure_axis(domainColor="#1f2a3a", tickColor="#1f2a3a")
+        )
+        st.altair_chart(chart, use_container_width=True)
         st.dataframe(monthly, use_container_width=True, hide_index=True)
     else:
         st.write("No trades match the filters.")
 
-with right:
+with row1_right:
+    st.subheader("Premium by ticker (% of total)")
+    if view:
+        by_ticker = (
+            pd.DataFrame(
+                [
+                    {"ticker": t.ticker, "premium": t.premium_collected}
+                    for t in view
+                ]
+            )
+            .groupby("ticker", as_index=False)["premium"]
+            .sum()
+            .sort_values("premium", ascending=False)
+        )
+        total_premium = by_ticker["premium"].sum()
+        by_ticker["pct"] = (
+            (by_ticker["premium"] / total_premium * 100).round(1)
+            if total_premium
+            else 0.0
+        )
+        st.altair_chart(
+            bar_chart(by_ticker, "ticker", "pct", y_title="% of premium"),
+            use_container_width=True,
+        )
+        st.dataframe(
+            by_ticker.rename(columns={"pct": "% of premium"}),
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.write("No trades match the filters.")
+
+st.divider()
+
+# --- Row 2: cash secured | premium by strategy -------------------------
+row2_left, row2_right = st.columns(2)
+
+with row2_left:
     st.subheader("Cash secured by ticker (open CSPs)")
     secured = pd.DataFrame(cash_secured_by_ticker(view))
     if not secured.empty:
-        st.bar_chart(secured.set_index("ticker"))
+        st.altair_chart(
+            bar_chart(secured, "ticker", "cash_secured", color=BLUE,
+                      y_title="$ secured"),
+            use_container_width=True,
+        )
+        st.dataframe(secured, use_container_width=True, hide_index=True)
     else:
         st.write("No open cash-secured puts in this view.")
 
+with row2_right:
     st.subheader("Premium by strategy")
     by_strategy = (
         pd.DataFrame(
@@ -155,36 +255,15 @@ with right:
         else pd.DataFrame(columns=["strategy", "premium"])
     )
     if not by_strategy.empty:
-        st.bar_chart(by_strategy.set_index("strategy"))
-        st.dataframe(by_strategy, use_container_width=True, hide_index=True)
-
-# --- Premium share by ticker -------------------------------------------
-st.subheader("Premium by ticker")
-if view:
-    by_ticker = (
-        pd.DataFrame(
-            [
-                {"ticker": t.ticker, "premium": t.premium_collected}
-                for t in view
-            ]
+        st.altair_chart(
+            bar_chart(by_strategy, "strategy", "premium", y_title="$ premium"),
+            use_container_width=True,
         )
-        .groupby("ticker", as_index=False)["premium"]
-        .sum()
-        .sort_values("premium", ascending=False)
-    )
-    total_premium = by_ticker["premium"].sum()
-    by_ticker["% of premium"] = (
-        (by_ticker["premium"] / total_premium * 100).round(1)
-        if total_premium
-        else 0.0
-    )
-    tick_left, tick_right = st.columns(2)
-    with tick_left:
-        st.bar_chart(by_ticker.set_index("ticker")[["% of premium"]])
-    with tick_right:
-        st.dataframe(by_ticker, use_container_width=True, hide_index=True)
-else:
-    st.write("No trades match the filters.")
+        st.dataframe(by_strategy, use_container_width=True, hide_index=True)
+    else:
+        st.write("No trades match the filters.")
+
+st.divider()
 
 # --- Covered calls ------------------------------------------------------
 st.subheader("Covered calls")
@@ -198,7 +277,7 @@ if calls:
                 "Expiry": t.expiry,
                 "Contracts": t.contracts,
                 "Premium": t.premium_collected,
-                "Cap (strike + premium/share)": round(t.breakeven, 2),
+                "Cap": round(t.breakeven, 2),
                 "Spot at entry": t.spot_at_entry,
                 "Cushion %": round(t.cushion_pct, 1),
                 "Status": t.status,
@@ -208,8 +287,9 @@ if calls:
     )
     call_left, call_right = st.columns(2)
     with call_left:
-        st.bar_chart(
-            call_table.set_index("Ticker")[["Premium"]],
+        st.altair_chart(
+            bar_chart(call_table, "Ticker", "Premium", y_title="$ premium"),
+            use_container_width=True,
         )
     with call_right:
         st.dataframe(call_table, use_container_width=True, hide_index=True)
@@ -220,26 +300,59 @@ if calls:
 else:
     st.write("No covered calls in this view.")
 
-# --- Trade table -------------------------------------------------------
-st.subheader("Trades")
-table = pd.DataFrame(
-    [
-        {
-            "Opened": t.date_opened,
-            "Ticker": t.ticker,
-            "Strategy": t.strategy,
-            "Strike": t.strike,
-            "Expiry": t.expiry,
-            "Contracts": t.contracts,
-            "Premium": t.premium_collected,
-            "Spot at entry": t.spot_at_entry,
-            "Breakeven": round(t.breakeven, 2),
-            "Cushion %": round(t.cushion_pct, 1),
-            "Cash secured": t.cash_secured,
-            "Status": t.status,
-            "Realized": t.realized_premium,
-        }
-        for t in sorted(view, key=lambda t: t.date_opened, reverse=True)
-    ]
-)
-st.dataframe(table, use_container_width=True, hide_index=True)
+st.divider()
+
+
+def trade_table(rows) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "Opened": t.date_opened,
+                "Ticker": t.ticker,
+                "Strategy": t.strategy,
+                "Strike": t.strike,
+                "Expiry": t.expiry,
+                "Contracts": t.contracts,
+                "Premium": t.premium_collected,
+                "Spot at entry": t.spot_at_entry,
+                "Breakeven": round(t.breakeven, 2),
+                "Cushion %": round(t.cushion_pct, 1),
+                "Cash secured": t.cash_secured,
+                "Status": t.status,
+                "Closed": t.date_closed,
+                "Close cost": t.close_cost,
+                "Realized": t.realized_premium,
+            }
+            for t in sorted(rows, key=lambda t: t.date_opened, reverse=True)
+        ]
+    )
+
+
+# --- Open trades --------------------------------------------------------
+open_trades = [t for t in view if t.status == "open"]
+st.subheader(f"Open trades ({len(open_trades)})")
+if open_trades:
+    st.dataframe(
+        trade_table(open_trades), use_container_width=True, hide_index=True
+    )
+else:
+    st.write("No open trades in this view.")
+
+# --- Closed / expired / assigned ---------------------------------------
+closed_trades = [t for t in view if t.status != "open"]
+st.subheader(f"Closed trades ({len(closed_trades)})")
+if closed_trades:
+    st.dataframe(
+        trade_table(closed_trades), use_container_width=True, hide_index=True
+    )
+    st.caption(
+        "Realized premium here is what you kept: premium collected minus "
+        "close cost. Assigned trades show premium as cost offset, not income."
+    )
+else:
+    st.write(
+        "Nothing closed yet. When a contract expires, is bought back, or "
+        "assigns, update its status in the CSV (expired / closed / "
+        "assigned) with date_closed and close_cost — it will move here "
+        "and its premium will count as Realized up top."
+    )
